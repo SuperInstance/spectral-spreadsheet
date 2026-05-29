@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Second Moment — Spectral Spreadsheet</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--surface:#161b22;--border:#30363d;--text:#e6edf3;
+  --text-dim:#8b949e;--accent:#58a6ff;--green:#3fb950;--red:#f85149;
+  --yellow:#d29922;--purple:#bc8cff;--cell-w:120px;--cell-h:28px;
+  --header-h:80px;
+}
+html,body{height:100%;font-family:'SF Mono','Cascadia Code','Fira Code',monospace;background:var(--bg);color:var(--text);font-size:13px;overflow:hidden}
+/* Header */
+.header{height:var(--header-h);background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;gap:12px}
+.header h1{font-size:18px;color:var(--accent);white-space:nowrap;font-weight:600}
+.header .sub{color:var(--text-dim);font-size:11px;margin-left:4px}
+.sheet-tabs{display:flex;gap:2px;margin-left:24px}
+.sheet-tab{padding:6px 14px;background:var(--bg);border:1px solid var(--border);border-radius:6px 6px 0 0;cursor:pointer;color:var(--text-dim);font-size:12px;transition:.15s}
+.sheet-tab.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.sheet-tab:hover:not(.active){background:var(--border)}
+.toolbar{margin-left:auto;display:flex;gap:6px}
+.toolbar button{padding:5px 12px;background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);cursor:pointer;font-size:11px;font-family:inherit}
+.toolbar button:hover{background:var(--border)}
+/* Formula bar */
+.formula-bar{height:32px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 8px;gap:8px}
+.formula-bar .cell-ref{color:var(--accent);min-width:50px;font-weight:600}
+.formula-bar .cell-type{color:var(--purple);font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--purple)}
+.formula-bar input{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:4px 8px;font-family:inherit;font-size:12px;outline:none}
+.formula-bar input:focus{border-color:var(--accent)}
+/* Spreadsheet grid */
+.grid-container{overflow:auto;height:calc(100vh - var(--header-h) - 32px - 28px);position:relative}
+.grid{display:grid;border-collapse:collapse}
+.row-header,.col-header{background:var(--surface);color:var(--text-dim);text-align:center;font-size:11px;position:sticky;z-index:2;font-weight:500}
+.col-header{top:0;height:24px;line-height:24px;border-bottom:2px solid var(--border);border-right:1px solid var(--border)}
+.row-header{left:0;width:50px;line-height:var(--cell-h);border-right:1px solid var(--border);border-bottom:1px solid var(--border)}
+.cell{width:var(--cell-w);height:var(--cell-h);border-right:1px solid var(--border);border-bottom:1px solid var(--border);padding:0 6px;line-height:var(--cell-h);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:cell;position:relative;user-select:none}
+.cell.selected{outline:2px solid var(--accent);outline-offset:-1px;z-index:1}
+.cell.editing{outline:2px solid var(--yellow);z-index:1}
+.cell.cr-high{background:rgba(63,185,80,.12)}
+.cell.cr-low{background:rgba(248,81,73,.12)}
+.cell.graph-cell{cursor:pointer;display:flex;align-items:center;gap:4px}
+.cell.graph-cell canvas{border-radius:2px}
+.cell.formula-cell{color:var(--accent)}
+.cell.error-cell{color:var(--red)}
+/* Status bar */
+.status-bar{height:28px;background:var(--surface);border-top:1px solid var(--border);display:flex;align-items:center;padding:0 12px;gap:16px;font-size:11px;color:var(--text-dim)}
+.status-bar .status-accent{color:var(--accent)}
+/* Modal / Graph Editor */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;display:none;align-items:center;justify-content:center}
+.modal-overlay.open{display:flex}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;width:620px;max-height:90vh;overflow-y:auto}
+.modal h2{font-size:16px;color:var(--accent);margin-bottom:4px}
+.modal .sub{color:var(--text-dim);font-size:12px;margin-bottom:16px}
+.graph-editor{display:flex;gap:16px}
+.graph-canvas-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;cursor:crosshair}
+.graph-canvas-wrap canvas{display:block}
+.graph-info{flex:1;display:flex;flex-direction:column;gap:8px}
+.graph-info label{font-size:11px;color:var(--text-dim)}
+.graph-info textarea{background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:inherit;font-size:11px;padding:6px;resize:vertical;min-height:80px}
+.graph-info .stats{display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:11px}
+.graph-info .stats span{color:var(--text-dim)}
+.graph-info .stats strong{color:var(--text)}
+.modal-actions{display:flex;gap:8px;margin-top:16px;justify-content:flex-end}
+.modal-actions button{padding:6px 16px;border-radius:6px;border:1px solid var(--border);cursor:pointer;font-family:inherit;font-size:12px}
+.modal-actions .btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.modal-actions .btn-secondary{background:var(--bg);color:var(--text)}
+.modal-actions .btn-danger{background:var(--red);color:#fff;border-color:var(--red)}
+.hint{color:var(--text-dim);font-size:11px;margin-top:8px}
+.hint b{color:var(--text)}
+/* Animations */
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.saving{animation:pulse 1s}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>⟨S²⟩ <span class="sub">Spectral Spreadsheet</span></h1>
+  <div class="sheet-tabs" id="sheetTabs"></div>
+  <div class="toolbar">
+    <button onclick="exportCSV()" title="Export as CSV">⬇ CSV</button>
+    <button onclick="showHelp()" title="Formula reference">? Help</button>
+  </div>
+</div>
+
+<div class="formula-bar">
+  <span class="cell-ref" id="cellRef">A1</span>
+  <span class="cell-type" id="cellType" style="display:none"></span>
+  <input id="formulaInput" placeholder="Type value, formula (=FUNC), or paste adjacency matrix..." spellcheck="false">
+</div>
+
+<div class="grid-container" id="gridContainer">
+  <div class="grid" id="grid"></div>
+</div>
+
+<div class="status-bar">
+  <span id="statusInfo">Ready</span>
+  <span id="statusDetail"></span>
+</div>
+
+<!-- Graph Editor Modal -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <h2 id="modalTitle">Graph Editor</h2>
+    <p class="sub" id="modalSub">Click canvas to add nodes. Drag between nodes to add edges. Right-click node to remove.</p>
+    <div class="graph-editor">
+      <div class="graph-canvas-wrap">
+        <canvas id="graphCanvas" width="360" height="300"></canvas>
+      </div>
+      <div class="graph-info">
+        <label>Adjacency Matrix (editable)</label>
+        <textarea id="adjMatrix" rows="8" spellcheck="false"></textarea>
+        <div class="stats" id="graphStats"></div>
+        <div class="hint">
+          <b>Canvas:</b> click=add node, drag=connect, right-click=delete<br>
+          <b>Matrix:</b> edit directly — symmetric, 0/1 entries
+        </div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-danger" onclick="clearGraph()">Clear</button>
+      <button class="btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn-primary" onclick="saveGraph()">Save to Cell</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==================== CONFIG ====================
+const COLS = 10, ROWS = 20;
+const COL_LABELS = 'ABCDEFGHIJ';
+
+// ==================== DATA ====================
+let sheets = [];
+let activeSheet = 0;
+let selectedCell = {r:0,c:0};
+let editing = false;
+let clipboard = null;
+
+function makeSheet(name, data){
+  const cells = Array.from({length:ROWS},()=>Array.from({length:COLS},()=>({type:'empty',value:null,formula:null,display:''})));
+  if(data) data.forEach(([r,c,type,value,formula])=>{cells[r][c]={type,value,formula,display:''}});
+  return {name,cells};
+}
+
+// ==================== MATH: JACOBI EIGEN ====================
+function jacobiEigen(mat){
+  const n=mat.length;
+  if(n===0)return {values:[],vectors:[]};
+  const A=mat.map(r=>[...r]);
+  const V=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0));
+  const maxIter=100*n*n;
+  for(let iter=0;iter<maxIter;iter++){
+    let mx=0,p=0,q=1;
+    for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)if(Math.abs(A[i][j])>mx){mx=Math.abs(A[i][j]);p=i;q=j}
+    if(mx<1e-12)break;
+    const app=A[p][p],aqq=A[q][q],apq=A[p][q];
+    let theta;
+    if(Math.abs(app-aqq)<1e-15)theta=Math.PI/4;
+    else theta=.5*Math.atan2(2*apq,app-aqq);
+    const c=Math.cos(theta),s=Math.sin(theta);
+    for(let i=0;i<n;i++){
+      if(i===p||i===q)continue;
+      const aip=A[i][p],aiq=A[i][q];
+      A[i][p]=A[p][i]=c*aip+s*aiq;
+      A[i][q]=A[q][i]=-s*aip+c*aiq;
+    }
+    const newpp=c*c*app+2*s*c*apq+s*s*aqq;
+    const newqq=s*s*app-2*s*c*apq+c*c*aqq;
+    A[p][p]=newpp;A[q][q]=newqq;A[p][q]=A[q][p]=0;
+    for(let i=0;i<n;i++){
+      const vip=V[i][p],viq=V[i][q];
+      V[i][p]=c*vip+s*viq;
+      V[i][q]=-s*vip+c*viq;
+    }
+  }
+  const values=Array.from({length:n},(_,i)=>A[i][i]);
+  const indices=[...Array(n).keys()].sort((a,b)=>values[a]-values[b]);
+  return {values:indices.map(i=>values[i]),vectors:indices.map(i=>V.map(r=>r[i]))};
+}
+
+function laplacian(adj){
+  const n=adj.length;
+  const L=Array.from({length:n},()=>new Array(n).fill(0));
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){
+    if(i===j){let deg=0;for(let k=0;k<n;k++)deg+=adj[i][k];L[i][j]=deg}
+    else L[i][j]=-adj[i][j];
+  }
+  return L;
+}
+
+function eigenvalues(adj){return jacobiEigen(laplacian(adj)).values}
+function spectralGap(adj){const ev=eigenvalues(adj);if(ev.length<2)return 0;const sorted=[...ev].sort((a,b)=>a-b);for(let i=1;i<sorted.length;i++)if(sorted[i]>1e-8)return sorted[i];return 0}
+
+function fiedlerVector(adj){
+  const {values,vectors}=jacobiEigen(laplacian(adj));
+  if(values.length<2)return [];
+  const sorted=[...values].sort((a,b)=>a-b);
+  const idx=values.indexOf(sorted[1]);
+  return vectors[idx]||[];
+}
+
+function conservation(adj){
+  const n=adj.length;if(n===0)return 0;
+  const L=laplacian(adj);
+  // spectral sum of squares of eigenvalues
+  const {values}=jacobiEigen(L);
+  let s2=0;for(const v of values)s2+=v*v;
+  // trace of L^2
+  let trL2=0;
+  for(let i=0;i<n;i++){let s=0;for(let k=0;k<n;k++)s+=L[i][k]*L[k][i];trL2+=s}
+  return trL2>0?s2/trL2:0;
+}
+
+function cheeger(adj){
+  const n=adj.length;if(n<2)return 0;
+  const fv=fiedlerVector(adj);if(fv.length===0)return 0;
+  const indexed=fv.map((v,i)=>[v,i]).sort((a,b)=>a[0]-b[0]);
+  let best=Infinity;
+  for(let k=1;k<n;k++){
+    const S=new Set(indexed.slice(0,k).map(([,i])=>i));
+    let cut=0,vol=0;
+    for(const u of S){
+      for(let v=0;v<n;v++){
+        if(adj[u][v]){if(!S.has(v))cut++;vol++}
+      }
+    }
+    const volC=n>0?2*(n-1)-vol:1; // rough complement degree
+    if(vol===0||volC===0)continue;
+    best=Math.min(best,cut/Math.min(vol,volC));
+  }
+  return isFinite(best)?best:0;
+}
+
+function alignment(adj1,adj2){
+  const n=Math.max(adj1.length,adj2.length);
+  if(n===0)return 0;
+  const a1=pad(adj1,n),a2=pad(adj2,n);
+  const e1=jacobiEigen(laplacian(a1)).values;
+  const e2=jacobiEigen(laplacian(a2)).values;
+  let dot=0,n1=0,n2=0;
+  for(let i=0;i<n;i++){dot+=e1[i]*e2[i];n1+=e1[i]*e1[i];n2+=e2[i]*e2[i]}
+  const denom=Math.sqrt(n1*n2);
+  return denom>0?dot/denom:0;
+}
+
+function pad(mat,n){
+  const r=Array.from({length:n},()=>new Array(n).fill(0));
+  for(let i=0;i<mat.length;i++)for(let j=0;j<mat[i].length;j++)r[i][j]=mat[i][j];
+  return r;
+}
+
+function anomaly(range){
+  // range is array of adjacency matrices (graph cells)
+  const crs=range.map(g=>{try{return conservation(g)}catch(e){return 0}});
+  if(crs.length<2)return 'N/A';
+  const mean=crs.reduce((a,b)=>a+b,0)/crs.length;
+  const std=Math.sqrt(crs.reduce((a,b)=>a+(b-mean)**2,0)/crs.length);
+  let anomalies=[];
+  crs.forEach((v,i)=>{if(std>0&&Math.abs(v-mean)/std>1.5)anomalies.push(i+1)});
+  return anomalies.length?`Anomaly at T${anomalies.join(', T')}`:'Normal';
+}
+
+// ==================== FORMULA PARSER ====================
+function parseCellRef(ref){
+  ref=ref.toUpperCase();
+  const c=COL_LABELS.indexOf(ref[0]);
+  const r=parseInt(ref.slice(1))-1;
+  if(c<0||c>=COLS||r<0||r>=ROWS)return null;
+  return {r,c};
+}
+
+function resolveRange(rangeStr){
+  // "A1:A5" → array of cell values
+  const [from,to]=rangeStr.split(':').map(parseCellRef);
+  if(!from||!to)return [];
+  const cells=[];
+  for(let r=from.r;r<=to.r;r++)for(let c=from.c;c<=to.c;c++)cells.push(getCellValue(r,c));
+  return cells;
+}
+
+function getCellValue(r,c){
+  const cell=sheets[activeSheet].cells[r][c];
+  if(cell.type==='graph')return cell.value; // adjacency matrix
+  if(cell.type==='number')return cell.value;
+  if(cell.type==='formula')return cell.value;
+  return null;
+}
+
+function getCellGraph(r,c){
+  const cell=sheets[activeSheet].cells[r][c];
+  return cell.type==='graph'?cell.value:null;
+}
+
+function evalFormula(formula){
+  try{
+    // =FUNC(arg)
+    const m=formula.match(/^=(\w+)\((.+)\)$/i);
+    if(!m)throw new Error('Invalid formula');
+    const fn=m[1].toUpperCase();
+    const argStr=m[2].trim();
+
+    if(fn==='EIGENVALUES'){
+      const ref=parseCellRef(argStr);if(!ref)return '#REF';
+      const g=getCellGraph(ref.r,ref.c);if(!g)return '#NOGRAPH';
+      const ev=eigenvalues(g);
+      return ev.map(v=>v.toFixed(3)).join(', ');
+    }
+    if(fn==='CONSERVATION'||fn==='CR'){
+      const ref=parseCellRef(argStr);if(!ref)return '#REF';
+      const g=getCellGraph(ref.r,ref.c);if(!g)return '#NOGRAPH';
+      return conservation(g).toFixed(4);
+    }
+    if(fn==='FIEDLER'){
+      const ref=parseCellRef(argStr);if(!ref)return '#REF';
+      const g=getCellGraph(ref.r,ref.c);if(!g)return '#NOGRAPH';
+      const fv=fiedlerVector(g);
+      return fv.map(v=>v.toFixed(3)).join(', ');
+    }
+    if(fn==='ALIGN'){
+      const refs=argStr.split(',').map(s=>s.trim());
+      const r1=parseCellRef(refs[0]),r2=parseCellRef(refs[1]);
+      if(!r1||!r2)return '#REF';
+      const g1=getCellGraph(r1.r,r1.c),g2=getCellGraph(r2.r,r2.c);
+      if(!g1||!g2)return '#NOGRAPH';
+      return alignment(g1,g2).toFixed(4);
+    }
+    if(fn==='ANOMALY'){
+      const graphs=resolveRange(argStr).filter(g=>g&&Array.isArray(g));
+      if(graphs.length===0)return '#NOGRAPH';
+      return anomaly(graphs);
+    }
+    if(fn==='CHEEGER'){
+      const ref=parseCellRef(argStr);if(!ref)return '#REF';
+      const g=getCellGraph(ref.r,ref.c);if(!g)return '#NOGRAPH';
+      return cheeger(g).toFixed(4);
+    }
+    if(fn==='SPECTRALGAP'||fn==='GAP'){
+      const ref=parseCellRef(argStr);if(!ref)return '#REF';
+      const g=getCellGraph(ref.r,ref.c);if(!g)return '#NOGRAPH';
+      return spectralGap(g).toFixed(4);
+    }
+    return '#UNKNOWN';
+  }catch(e){return '#ERROR'}
+}
+
+// ==================== RENDERING ====================
+function buildGrid(){
+  const grid=document.getElementById('grid');
+  grid.style.gridTemplateColumns=`50px repeat(${COLS},var(--cell-w))`;
+  grid.innerHTML='';
+  // column headers
+  const corner=document.createElement('div');
+  corner.className='col-header';corner.style.position='sticky';corner.style.left='0';corner.style.zIndex='3';
+  grid.appendChild(corner);
+  for(let c=0;c<COLS;c++){
+    const h=document.createElement('div');h.className='col-header';h.textContent=COL_LABELS[c];
+    grid.appendChild(h);
+  }
+  for(let r=0;r<ROWS;r++){
+    const rh=document.createElement('div');rh.className='row-header';rh.textContent=r+1;
+    grid.appendChild(rh);
+    for(let c=0;c<COLS;c++){
+      const cell=document.createElement('div');
+      cell.className='cell';
+      cell.dataset.r=r;cell.dataset.c=c;
+      cell.addEventListener('mousedown',e=>{if(e.button===0)selectCell(r,c,e)});
+      cell.addEventListener('dblclick',()=>startEdit(r,c));
+      grid.appendChild(cell);
+    }
+  }
+  renderAllCells();
+}
+
+function renderAllCells(){
+  const sheet=sheets[activeSheet];
+  const grid=document.getElementById('grid');
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const el=grid.children[1+r*(COLS+1)+c+1]; // +1 for row header offset
+    renderCell(el,sheet.cells[r][c],r,c);
+  }
+}
+
+function renderCell(el,cell,r,c){
+  el.className='cell';
+  el.innerHTML='';
+  if(r===selectedCell.r&&c===selectedCell.c)el.classList.add('selected');
+  
+  if(cell.type==='empty'){el.textContent='';return}
+  
+  if(cell.type==='number'){
+    el.textContent=cell.value;
+    return;
+  }
+  if(cell.type==='graph'){
+    el.classList.add('graph-cell');
+    const adj=cell.value;
+    if(adj&&adj.length>0){
+      const canvas=document.createElement('canvas');
+      canvas.width=40;canvas.height=28;
+      drawGraphThumb(canvas,adj);
+      el.appendChild(canvas);
+      el.appendChild(document.createTextNode(`${adj.length}n`));
+    }else{el.textContent='∅'}
+    // CR coloring
+    try{
+      if(adj&&adj.length>1){
+        const cr=conservation(adj);
+        if(cr>0.85)el.classList.add('cr-high');
+        else if(cr<0.3)el.classList.add('cr-low');
+      }
+    }catch(e){}
+    return;
+  }
+  if(cell.type==='formula'){
+    const result=evalFormula(cell.formula);
+    cell.value=result;
+    el.classList.add('formula-cell');
+    if(typeof result==='string'&&result.startsWith('#'))el.classList.add('error-cell');
+    el.textContent=String(result);
+    return;
+  }
+}
+
+function drawGraphThumb(canvas,adj){
+  const ctx=canvas.getContext('2d');
+  const w=canvas.width,h=canvas.height;
+  ctx.fillStyle='#0d1117';ctx.fillRect(0,0,w,h);
+  const n=adj.length;if(n===0)return;
+  const cx=w/2,cy=h/2,rad=Math.min(w,h)*0.35;
+  const nodes=[];
+  for(let i=0;i<n;i++){
+    const a=-Math.PI/2+2*Math.PI*i/n;
+    nodes.push({x:cx+rad*Math.cos(a),y:cy+rad*Math.sin(a)});
+  }
+  ctx.strokeStyle='#30363d';ctx.lineWidth=0.5;
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
+    if(adj[i][j]){ctx.beginPath();ctx.moveTo(nodes[i].x,nodes[i].y);ctx.lineTo(nodes[j].x,nodes[j].y);ctx.stroke()}
+  }
+  ctx.fillStyle='#58a6ff';
+  for(const nd of nodes){ctx.beginPath();ctx.arc(nd.x,nd.y,2.5,0,Math.PI*2);ctx.fill()}
+}
+
+// ==================== CELL SELECTION & EDITING ====================
+function selectCell(r,c,e){
+  if(editing)finishEdit();
+  selectedCell={r,c};
+  updateFormulaBar();
+  renderAllCells();
+}
+
+function startEdit(r,c){
+  editing=true;
+  const cell=sheets[activeSheet].cells[r][c];
+  const input=document.getElementById('formulaInput');
+  input.value=cell.formula||cell.formula===0?cell.formula:(cell.type==='graph'?graphToString(cell.value):(cell.value!==null?cell.value:''));
+  input.focus();
+  const el=getCellEl(r,c);
+  if(el)el.classList.add('editing');
+}
+
+function finishEdit(){
+  if(!editing)return;
+  editing=false;
+  const input=document.getElementById('formulaInput');
+  const val=input.value.trim();
+  const {r,c}=selectedCell;
+  const cell=sheets[activeSheet].cells[r][c];
+  
+  if(val===''){cell.type='empty';cell.value=null;cell.formula=null}
+  else if(val.startsWith('=')){cell.type='formula';cell.formula=val;cell.value=evalFormula(val)}
+  else if(val.startsWith('[')&&val.endsWith(']')){
+    // adjacency matrix literal
+    try{
+      const adj=parseAdjMatrix(val);
+      cell.type='graph';cell.value=adj;cell.formula=null;
+    }catch(e){cell.type='empty';cell.value='#PARSE';cell.formula=null}
+  }
+  else{
+    const num=Number(val);
+    if(!isNaN(num)){cell.type='number';cell.value=num;cell.formula=null}
+    else{cell.type='number';cell.value=val;cell.formula=null}
+  }
+  
+  input.value='';
+  const el=getCellEl(r,c);if(el)el.classList.remove('editing');
+  renderAllCells();
+  updateFormulaBar();
+  // re-evaluate dependent formulas
+  recalcAll();
+}
+
+function getCellEl(r,c){
+  const grid=document.getElementById('grid');
+  return grid.children[1+r*(COLS+1)+c+1]||null;
+}
+
+function recalcAll(){
+  const sheet=sheets[activeSheet];
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    if(sheet.cells[r][c].type==='formula'){
+      sheet.cells[r][c].value=evalFormula(sheet.cells[r][c].formula);
+    }
+  }
+  renderAllCells();
+}
+
+function updateFormulaBar(){
+  const {r,c}=selectedCell;
+  document.getElementById('cellRef').textContent=COL_LABELS[c]+(r+1);
+  const cell=sheets[activeSheet].cells[r][c];
+  const typeEl=document.getElementById('cellType');
+  if(cell.type==='graph'){typeEl.style.display='';typeEl.textContent='GRAPH'}
+  else if(cell.type==='formula'){typeEl.style.display='';typeEl.textContent='FORMULA'}
+  else if(cell.type==='number'){typeEl.style.display='';typeEl.textContent='NUM'}
+  else{typeEl.style.display='none'}
+  
+  const input=document.getElementById('formulaInput');
+  if(!editing){
+    if(cell.type==='formula')input.value=cell.formula||'';
+    else if(cell.type==='graph')input.value=graphToString(cell.value);
+    else if(cell.type==='number')input.value=cell.value!==null?cell.value:'';
+    else input.value='';
+  }
+  
+  // Status
+  let info='';
+  if(cell.type==='graph'&&cell.value){
+    const adj=cell.value;
+    info=`Graph: ${adj.length} nodes`;
+    try{info+=` | CR: ${conservation(adj).toFixed(4)} | Gap: ${spectralGap(adj).toFixed(4)}`}catch(e){}
+  }else if(cell.type==='formula'){
+    info=`Formula: ${cell.formula} → ${cell.value}`;
+  }
+  document.getElementById('statusInfo').textContent=info||'Ready';
+}
+
+function graphToString(adj){
+  if(!adj||!adj.length)return '[]';
+  return '['+adj.map(r=>'['+r.join(',')+']').join(';')+']';
+}
+
+function parseAdjMatrix(str){
+  str=str.replace(/^\[|\]$/g,'');
+  if(!str)return [];
+  const rows=str.split(';').map(r=>r.replace(/^\[|\]$/g,'').split(',').map(Number));
+  return rows;
+}
+
+// ==================== GRAPH EDITOR ====================
+let editorGraph=[];
+let editorCell=null;
+let dragNode=-1;
+let hoverNode=-1;
+
+function openGraphEditor(r,c){
+  editorCell={r,c};
+  const cell=sheets[activeSheet].cells[r][c];
+  editorGraph=cell.type==='graph'&&cell.value?cell.value.map(row=>[...row]):[];
+  document.getElementById('modalOverlay').classList.add('open');
+  document.getElementById('modalTitle').textContent=`Graph Editor — ${COL_LABELS[c]}${r+1}`;
+  renderEditor();
+  updateAdjInput();
+  updateGraphStats();
+}
+
+function closeModal(){document.getElementById('modalOverlay').classList.remove('open');editorCell=null}
+
+function saveGraph(){
+  if(!editorCell)return;
+  const {r,c}=editorCell;
+  // symmetrize
+  const n=editorGraph.length;
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)editorGraph[i][j]=editorGraph[j][i]=Math.max(editorGraph[i][j]||0,editorGraph[j][i]||0);
+  sheets[activeSheet].cells[r][c]={type:'graph',value:editorGraph,formula:null};
+  closeModal();
+  recalcAll();
+  updateFormulaBar();
+}
+
+function clearGraph(){editorGraph=[];renderEditor();updateAdjInput();updateGraphStats()}
+
+function renderEditor(){
+  const canvas=document.getElementById('graphCanvas');
+  const ctx=canvas.getContext('2d');
+  const w=canvas.width,h=canvas.height;
+  ctx.fillStyle='#0d1117';ctx.fillRect(0,0,w,h);
+  
+  const n=editorGraph.length;
+  if(n===0)return;
+  const cx=w/2,cy=h/2,rad=Math.min(w,h)*0.38;
+  const nodes=[];
+  for(let i=0;i<n;i++){
+    const a=-Math.PI/2+2*Math.PI*i/n;
+    nodes.push({x:cx+rad*Math.cos(a),y:cy+rad*Math.sin(a)});
+  }
+  
+  // edges
+  ctx.lineWidth=1.5;
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
+    if(editorGraph[i][j]){
+      ctx.strokeStyle='#58a6ff';ctx.beginPath();
+      ctx.moveTo(nodes[i].x,nodes[i].y);ctx.lineTo(nodes[j].x,nodes[j].y);ctx.stroke();
+    }
+  }
+  
+  // nodes
+  for(let i=0;i<n;i++){
+    ctx.fillStyle=i===hoverNode?'#f0883e':'#e6edf3';
+    ctx.beginPath();ctx.arc(nodes[i].x,nodes[i].y,10,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#0d1117';ctx.font='bold 10px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(i+1,nodes[i].x,nodes[i].y);
+  }
+}
+
+function getNodeAt(x,y){
+  const n=editorGraph.length;
+  const canvas=document.getElementById('graphCanvas');
+  const w=canvas.width,h=canvas.height;
+  const cx=w/2,cy=h/2,rad=Math.min(w,h)*0.38;
+  for(let i=0;i<n;i++){
+    const a=-Math.PI/2+2*Math.PI*i/n;
+    const nx=cx+rad*Math.cos(a),ny=cy+rad*Math.sin(a);
+    if((x-nx)**2+(y-ny)**2<196)return i; // 14px radius
+  }
+  return -1;
+}
+
+function getEditorNodePositions(){
+  const n=editorGraph.length;
+  const canvas=document.getElementById('graphCanvas');
+  const w=canvas.width,h=canvas.height;
+  const cx=w/2,cy=h/2,rad=Math.min(w,h)*0.38;
+  const pos=[];
+  for(let i=0;i<n;i++){
+    const a=-Math.PI/2+2*Math.PI*i/n;
+    pos.push({x:cx+rad*Math.cos(a),y:cy+rad*Math.sin(a)});
+  }
+  return pos;
+}
+
+// Canvas interaction
+(function(){
+  const canvas=document.getElementById('graphCanvas');
+  let dragging=false,dragFrom=-1;
+  
+  canvas.addEventListener('mousedown',e=>{
+    const rect=canvas.getBoundingClientRect();
+    const x=e.clientX-rect.left,y=e.clientY-rect.top;
+    const node=getNodeAt(x,y);
+    if(e.button===2){
+      // right click: remove node
+      if(node>=0){
+        editorGraph.splice(node,1);
+        for(const row of editorGraph)row.splice(node,1);
+        renderEditor();updateAdjInput();updateGraphStats();
+      }
+      return;
+    }
+    if(node>=0){dragging=true;dragFrom=node}
+  });
+  
+  canvas.addEventListener('mousemove',e=>{
+    const rect=canvas.getBoundingClientRect();
+    const x=e.clientX-rect.left,y=e.clientY-rect.top;
+    hoverNode=getNodeAt(x,y);
+    if(dragging&&dragFrom>=0&&hoverNode>=0&&hoverNode!==dragFrom){
+      editorGraph[dragFrom][hoverNode]=editorGraph[hoverNode][dragFrom]=1;
+      renderEditor();updateAdjInput();updateGraphStats();
+      dragging=false;dragFrom=-1;
+    }else{
+      renderEditor();
+    }
+  });
+  
+  canvas.addEventListener('mouseup',e=>{
+    if(dragging&&dragFrom>=0){dragging=false;dragFrom=-1;return}
+    const rect=canvas.getBoundingClientRect();
+    const x=e.clientX-rect.left,y=e.clientY-rect.top;
+    if(getNodeAt(x,y)<0){
+      // add node
+      const n=editorGraph.length;
+      for(const row of editorGraph)row.push(0);
+      editorGraph.push(new Array(n+1).fill(0));
+      renderEditor();updateAdjInput();updateGraphStats();
+    }
+    dragging=false;dragFrom=-1;
+  });
+  
+  canvas.addEventListener('contextmenu',e=>e.preventDefault());
+})();
+
+function updateAdjInput(){
+  document.getElementById('adjMatrix').value=graphToString(editorGraph);
+}
+
+function updateGraphStats(){
+  const n=editorGraph.length;
+  let edges=0;for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)edges+=editorGraph[i][j];
+  let cr='-',gap='-',cheeg='-';
+  if(n>=2){
+    try{cr=conservation(editorGraph).toFixed(4)}catch(e){}
+    try{gap=spectralGap(editorGraph).toFixed(4)}catch(e){}
+    try{cheeg=cheeger(editorGraph).toFixed(4)}catch(e){}
+  }
+  document.getElementById('graphStats').innerHTML=`
+    <span>Nodes:</span><strong>${n}</strong>
+    <span>Edges:</span><strong>${edges}</strong>
+    <span>Conservation:</span><strong>${cr}</strong>
+    <span>Spectral Gap:</span><strong>${gap}</strong>
+    <span>Cheeger:</span><strong>${cheeg}</strong>
+    <span>Density:</span><strong>${n>1?(2*edges/(n*(n-1))).toFixed(3):'-'}</strong>
+  `;
+}
+
+// Adjacency matrix textarea sync
+document.getElementById('adjMatrix').addEventListener('input',function(){
+  try{
+    editorGraph=parseAdjMatrix(this.value);
+    renderEditor();updateGraphStats();
+  }catch(e){}
+});
+
+// ==================== FORMULA INPUT ====================
+document.getElementById('formulaInput').addEventListener('keydown',function(e){
+  if(e.key==='Enter'){finishEdit();e.preventDefault()}
+  else if(e.key==='Escape'){editing=false;this.value='';renderAllCells();updateFormulaBar()}
+  else if(e.key==='Tab'){finishEdit();e.preventDefault();selectedCell.c=Math.min(COLS-1,selectedCell.c+1);renderAllCells();updateFormulaBar()}
+});
+
+// ==================== KEYBOARD NAVIGATION ====================
+document.addEventListener('keydown',function(e){
+  if(e.target.tagName==='TEXTAREA')return;
+  if(e.target.id==='formulaInput'&&!editing)return;
+  if(e.target.id==='formulaInput'&&editing)return;
+  
+  if(e.key==='ArrowUp'&&selectedCell.r>0){selectedCell.r--;renderAllCells();updateFormulaBar();e.preventDefault()}
+  else if(e.key==='ArrowDown'&&selectedCell.r<ROWS-1){selectedCell.r++;renderAllCells();updateFormulaBar();e.preventDefault()}
+  else if(e.key==='ArrowLeft'&&selectedCell.c>0){selectedCell.c--;renderAllCells();updateFormulaBar();e.preventDefault()}
+  else if(e.key==='ArrowRight'&&selectedCell.c<COLS-1){selectedCell.c++;renderAllCells();updateFormulaBar();e.preventDefault()}
+  else if(e.key==='Delete'||e.key==='Backspace'){
+    const cell=sheets[activeSheet].cells[selectedCell.r][selectedCell.c];
+    cell.type='empty';cell.value=null;cell.formula=null;
+    recalcAll();updateFormulaBar();e.preventDefault();
+  }
+  else if(e.key==='Enter'){
+    if(editing)finishEdit();
+    else startEdit(selectedCell.r,selectedCell.c);
+    e.preventDefault();
+  }
+  else if(e.ctrlKey&&e.key==='c'){
+    const cell=sheets[activeSheet].cells[selectedCell.r][selectedCell.c];
+    clipboard=JSON.parse(JSON.stringify(cell));
+  }
+  else if(e.ctrlKey&&e.key==='v'&&clipboard){
+    sheets[activeSheet].cells[selectedCell.r][selectedCell.c]=JSON.parse(JSON.stringify(clipboard));
+    recalcAll();updateFormulaBar();
+  }
+  else if(!e.ctrlKey&&!e.metaKey&&e.key.length===1&&!editing){
+    startEdit(selectedCell.r,selectedCell.c);
+    const input=document.getElementById('formulaInput');
+    input.value=e.key;
+  }
+});
+
+// ==================== GRAPH CELL CLICK ====================
+document.getElementById('grid').addEventListener('dblclick',function(e){
+  const cell=e.target.closest('.cell');
+  if(!cell)return;
+  const r=+cell.dataset.r,c=+cell.dataset.c;
+  const sheetCell=sheets[activeSheet].cells[r][c];
+  if(sheetCell.type==='graph'||sheetCell.type==='empty'){
+    openGraphEditor(r,c);
+  }
+});
+
+// ==================== SHEETS ====================
+function renderTabs(){
+  const tabs=document.getElementById('sheetTabs');
+  tabs.innerHTML='';
+  sheets.forEach((s,i)=>{
+    const tab=document.createElement('div');
+    tab.className='sheet-tab'+(i===activeSheet?' active':'');
+    tab.textContent=s.name;
+    tab.onclick=()=>{activeSheet=i;buildGrid();updateFormulaBar()};
+    tabs.appendChild(tab);
+  });
+}
+
+// ==================== EXPORT ====================
+function exportCSV(){
+  const sheet=sheets[activeSheet];
+  let csv='';
+  // header
+  csv+=','+COL_LABELS.split('').slice(0,COLS).join(',')+'\n';
+  for(let r=0;r<ROWS;r++){
+    csv+=(r+1);
+    for(let c=0;c<COLS;c++){
+      const cell=sheet.cells[r][c];
+      let val='';
+      if(cell.type==='number')val=String(cell.value);
+      else if(cell.type==='graph')val='"'+graphToString(cell.value)+'"';
+      else if(cell.type==='formula')val=String(cell.value);
+      csv+=','+val;
+    }
+    csv+='\n';
+  }
+  const blob=new Blob([csv],{type:'text/csv'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download=sheet.name.replace(/\s+/g,'_')+'.csv';a.click();
+}
+
+// ==================== HELP ====================
+function showHelp(){
+  alert(`Spectral Spreadsheet — Formula Reference
+
+=EIGENVALUES(A1)   — All eigenvalues of graph
+=CONSERVATION(A1)  — Conservation ratio (CR)
+=FIEDLER(A1)       — Fiedler vector
+=ALIGN(A1,B1)      — Alignment between two graphs
+=ANOMALY(A1:A10)   — Detect anomalies in graph series
+=CHEEGER(A1)       — Cheeger constant
+=SPECTRALGAP(A1)   — Spectral gap (2nd smallest eigenvalue)
+
+Graph cells: Double-click to open visual editor.
+Type [0,1,0;1,0,1;0,1,0] for adjacency matrix.
+
+Keyboard: Arrows=move, Enter=edit, Del=clear, Ctrl+C/V=copy/paste`);
+}
+
+// ==================== EXAMPLE DATA ====================
+// Triangle graph
+function triGraph(){return [[0,1,1],[1,0,1],[1,1,0]]}
+// Path graph P3
+function pathGraph3(){return [[0,1,0],[1,0,1],[0,1,0]]}
+// Square
+function squareGraph(){return [[0,1,0,1],[1,0,1,0],[0,1,0,1],[1,0,1,0]]}
+// Star 4
+function star4(){return [[0,1,1,1],[1,0,0,0],[1,0,0,0],[1,0,0,0]]}
+// Complete 5
+function k5(){return Array.from({length:5},(_,i)=>Array.from({length:5},(_,j)=>i!==j?1:0))}
+// Empty 4
+function empty4(){return Array.from({length:4},()=>new Array(4).fill(0))}
+
+// Friendship graph (two triangles sharing a vertex)
+function friendshipGraph(){return [
+  [0,1,1,1,0],[1,0,1,0,0],[1,1,0,0,0],[1,0,0,0,1],[0,0,0,1,0]
+]}
+
+// Chain graph (6 nodes in a chain)
+function chain6(){const a=Array.from({length:6},()=>new Array(6).fill(0));for(let i=0;i<5;i++){a[i][i+1]=a[i+1][i]=1}return a}
+
+function buildExamples(){
+  // Sheet 1: Social Network Analysis
+  const s1=makeSheet('Social Network',[
+    [0,0,'number','Time'],[0,1,'number','Week 1'],[0,2,'number','Week 2'],[0,3,'number','Week 3'],[0,4,'number','Week 4'],[0,5,'number','Week 5'],
+    [1,0,'number','Graph'],[1,1,'graph',triGraph()],[1,2,'graph',triGraph()],[1,3,'graph',squareGraph()],[1,4,'graph',squareGraph()],[1,5,'graph',k5()],
+    [2,0,'number','CR'],[2,1,'formula',null,'=CONSERVATION(B2)'],[2,2,'formula',null,'=CONSERVATION(C2)'],[2,3,'formula',null,'=CONSERVATION(D2)'],[2,4,'formula',null,'=CONSERVATION(E2)'],[2,5,'formula',null,'=CONSERVATION(F2)'],
+    [3,0,'number','Gap'],[3,1,'formula',null,'=SPECTRALGAP(B2)'],[3,2,'formula',null,'=SPECTRALGAP(C2)'],[3,3,'formula',null,'=SPECTRALGAP(D2)'],[3,4,'formula',null,'=SPECTRALGAP(E2)'],[3,5,'formula',null,'=SPECTRALGAP(F2)'],
+    [4,0,'number','Cheeger'],[4,1,'formula',null,'=CHEEGER(B2)'],[4,2,'formula',null,'=CHEEGER(C2)'],[4,3,'formula',null,'=CHEEGER(D2)'],[4,4,'formula',null,'=CHEEGER(E2)'],[4,5,'formula',null,'=CHEEGER(F2)'],
+    [5,0,'number','Anomaly'],[5,1,'formula',null,'=ANOMALY(B2:F2)'],
+    [7,0,'number','Notes'],[7,1,'number','Friendship network evolving over weeks'],
+  ]);
+  
+  // Sheet 2: Supply Chain Monitoring
+  const s2=makeSheet('Supply Chain',[
+    [0,0,'number','Period'],[0,1,'number','T1'],[0,2,'number','T2'],[0,3,'number','T3'],[0,4,'number','T4'],[0,5,'number','T5'],[0,6,'number','T6'],[0,7,'number','T7'],[0,8,'number','T8'],
+    [1,0,'number','Network'],[1,1,'graph',squareGraph()],[1,2,'graph',squareGraph()],[1,3,'graph',squareGraph()],[1,4,'graph',star4()],[1,5,'graph',squareGraph()],[1,6,'graph',squareGraph()],[1,7,'graph',empty4()],[1,8,'graph',squareGraph()],
+    [2,0,'number','CR'],[2,1,'formula',null,'=CONSERVATION(B2)'],[2,2,'formula',null,'=CONSERVATION(C2)'],[2,3,'formula',null,'=CONSERVATION(D2)'],[2,4,'formula',null,'=CONSERVATION(E2)'],[2,5,'formula',null,'=CONSERVATION(F2)'],[2,6,'formula',null,'=CONSERVATION(G2)'],[2,7,'formula',null,'=CONSERVATION(H2)'],[2,8,'formula',null,'=CONSERVATION(I2)'],
+    [3,0,'number','Gap'],[3,1,'formula',null,'=SPECTRALGAP(B2)'],[3,2,'formula',null,'=SPECTRALGAP(C2)'],[3,3,'formula',null,'=SPECTRALGAP(D2)'],[3,4,'formula',null,'=SPECTRALGAP(E2)'],[3,5,'formula',null,'=SPECTRALGAP(F2)'],[3,6,'formula',null,'=SPECTRALGAP(G2)'],[3,7,'formula',null,'=SPECTRALGAP(H2)'],[3,8,'formula',null,'=SPECTRALGAP(I2)'],
+    [4,0,'number','Status'],[4,1,'formula',null,'=ANOMALY(B2:I2)'],
+    [6,0,'number','Notes'],[6,1,'number','T4=star (bottleneck), T7=disconnected — anomalies expected'],
+  ]);
+  
+  // Sheet 3: Music Harmony
+  const s3=makeSheet('Music Harmony',[
+    [0,0,'number','Chord'],[0,1,'number','C'],[0,2,'number','Am'],[0,3,'number','F'],[0,4,'number','G'],[0,5,'number','C→G'],
+    [1,0,'number','Graph'],[1,1,'graph',triGraph()],[1,2,'graph',triGraph()],[1,3,'graph',triGraph()],[1,4,'graph',triGraph()],[1,5,'graph',friendshipGraph()],
+    [2,0,'number','CR'],[2,1,'formula',null,'=CONSERVATION(B2)'],[2,2,'formula',null,'=CONSERVATION(C2)'],[2,3,'formula',null,'=CONSERVATION(D2)'],[2,4,'formula',null,'=CONSERVATION(E2)'],[2,5,'formula',null,'=CONSERVATION(F2)'],
+    [3,0,'number','Gap'],[3,1,'formula',null,'=SPECTRALGAP(B2)'],[3,2,'formula',null,'=SPECTRALGAP(C2)'],[3,3,'formula',null,'=SPECTRALGAP(D2)'],[3,4,'formula',null,'=SPECTRALGAP(E2)'],[3,5,'formula',null,'=SPECTRALGAP(F2)'],
+    [4,0,'number','Fiedler'],[4,1,'formula',null,'=FIEDLER(B2)'],[4,2,'formula',null,'=FIEDLER(C2)'],[4,3,'formula',null,'=FIEDLER(D2)'],[4,4,'formula',null,'=FIEDLER(E2)'],[4,5,'formula',null,'=FIEDLER(F2)'],
+    [5,0,'number','Align C↔'],[5,1,'number','—'],[5,2,'formula',null,'=ALIGN(B2,C2)'],[5,3,'formula',null,'=ALIGN(B2,D2)'],[5,4,'formula',null,'=ALIGN(B2,E2)'],[5,5,'formula',null,'=ALIGN(B2,F2)'],
+    [7,0,'number','Notes'],[7,1,'number','Chord progressions as conservation laws: C-Am-F-G-I'],
+  ]);
+  
+  sheets=[s1,s2,s3];
+}
+
+// ==================== INIT ====================
+buildExamples();
+renderTabs();
+buildGrid();
+updateFormulaBar();
+</script>
+</body>
+</html>
