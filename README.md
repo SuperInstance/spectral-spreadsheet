@@ -44,3 +44,12 @@ The spectral spreadsheet is the interactive frontend for:
 MIT
 
 Part of the [SuperInstance](https://github.com/SuperInstance) ecosystem.
+
+---
+
+## 🚢 Fleet Integration
+
+Part of the SuperInstance spreadsheet ecosystem. Uses the same ternary {-1,0,+1}
+values as the 220+ repo MIDI fleet.
+
+**Related Repos:** fleet-ternary-music, fleet-orchestra, fleet-arm-compat
